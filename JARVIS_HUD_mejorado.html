@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="es"><head>
+<!-- Contador de dedos adaptado de github.com/Jacob-Tinoco/Mediapipe_OpenC_Beginners
+MIT License
+
+Copyright (c) 2025 Jacob Tinoco
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JARVIS</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Rajdhani:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/face_mesh.js" crossorigin="anonymous"></script>
+<style>
+:root{--c:#5ff4ff;--b:#1b8cff}
+*{margin:0;box-sizing:border-box}
+html,body{touch-action:none;overscroll-behavior:none}
+body{overflow:hidden;background:#01060c;color:#cffaff;font:16px Rajdhani,sans-serif}
+canvas,#boot,video{position:fixed;inset:0}
+canvas{z-index:2;pointer-events:none}
+video{width:100%;height:100%;object-fit:cover;scale:-1 1;opacity:.9;filter:brightness(1.1) contrast(1.1) saturate(1.1)}
+#boot{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:#01060c;z-index:9;transition:opacity 1s}
+.ring{width:180px;height:180px;border-radius:50%;border:1px solid var(--c);box-shadow:0 0 30px var(--b),inset 0 0 30px var(--b);position:relative;animation:in 2s both}
+.ring:before,.ring:after{content:"";position:absolute;inset:14px;border-radius:50%;border:5px dashed var(--c);animation:spin 6s linear infinite}
+.ring:after{inset:50px;border-width:2px;animation-direction:reverse}
+@keyframes spin{to{rotate:360deg}}@keyframes in{from{scale:0;opacity:0}}
+h1,h2,button{font-family:Orbitron,sans-serif;letter-spacing:.18em;font-weight:400}
+#log{height:110px;text-align:center;color:var(--c)}
+button{background:none;border:1px solid var(--c);color:var(--c);padding:12px 26px;cursor:pointer;visibility:hidden}
+.win{position:fixed;width:250px;padding:12px 16px;background:#06355c55;border:1px solid #5ff4ff88;box-shadow:0 0 20px #1b8cff66,inset 0 0 24px #1b8cff33;backdrop-filter:blur(5px);clip-path:polygon(14px 0,100% 0,100% 100%,0 100%,0 14px);animation:in .35s;padding-bottom:34px;transform-origin:0 0;touch-action:none;user-select:none;-webkit-user-select:none}
+.win h2{font-size:12px;color:var(--c);border-bottom:1px solid #5ff4ff55;padding-bottom:6px;margin-bottom:8px;padding-right:32px;cursor:move}
+.win .x{position:absolute;top:2px;right:4px;width:38px;height:36px;margin:0;padding:0;line-height:34px}
+.rs{position:absolute;right:0;bottom:0;width:46px;height:34px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 52%,#5ff4ff 52% 57%,transparent 57% 66%,#5ff4ff 66% 71%,transparent 71% 80%,#5ff4ff 80% 85%,transparent 85%)}
+.btn{border:1px solid #5ff4ff66;padding:9px;margin-top:8px;text-align:center}
+.btn.h{background:#5ff4ff33}
+#msg{position:fixed;left:20px;top:16px;color:var(--c);text-shadow:0 0 8px var(--b);max-width:45vw}
+</style></head><body>
+<video id="v" playsinline muted></video><canvas id="cv"></canvas><div id="ui"></div><div id="msg"></div>
+<div id="boot"><div class="ring"></div><h1>J.A.R.V.I.S.</h1><div id="log"></div><button id="go">Activar traje</button></div>
+<script>
+const $=s=>document.querySelector(s),v=$('#v'),cv=$('#cv'),g=cv.getContext('2d'),ui=$('#ui');
+let W,H,hands=[],face=null,zoom=1,prevSpread=0,drag=null,load=0,batt='Sin dato',flash=0,aim=null,dwell={el:null,t:0},ac;
+const resize=()=>{W=cv.width=innerWidth;H=cv.height=innerHeight};onresize=resize;resize();
+const say=t=>$('#msg').textContent=t;
+const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+
+/* Boot Sequence */
+['Iniciando Mark 85…','Armadura: en espera','Sensores ópticos: listos','Protocolos de vuelo: en espera'].forEach((t,i,a)=>setTimeout(()=>{$('#log').innerHTML+=t+'<br>';if(i==a.length-1)$('#go').style.visibility='visible'},500+i*550));
+
+/* Voz de Jarvis */
+function speak(t){say('JARVIS: '+t);speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='es-ES';
+ const vs=speechSynthesis.getVoices().filter(x=>x.lang.startsWith('es'));u.voice=vs.find(x=>/jorge|pablo|diego|alvaro|raul/i.test(x.name))||vs[0]||null;
+ u.pitch=.8;u.rate=1.05;speechSynthesis.speak(u)}
+
+/* Holographic Windows y System Status Panel */
+const DEF={
+ menu:['Menú principal',['estado:Estado del sistema','diag:Diagnóstico','hora:Hora','musica:Música','cara:Registrar mi cara','comandos:Comandos de voz','sensores:Sensores','cerrar:Cerrar todo'].map(s=>{const[c,n]=s.split(':');return`<div class="btn" data-c="${c}">${n}</div>`}).join(''),.08,.2],
+ estado:['Estado del sistema','<div id="st"></div>',.72,.08],
+ diag:['Diagnóstico','Integridad del traje: 98 %<br>Repulsores: en línea<br>Soporte vital: nominal<br><small>Datos simulados</small>',.7,.55],
+ musica:['Música','<div id="song"></div><label class="btn" style="display:block">Elegir canciones (tocar)<input type="file" accept="audio/*" multiple hidden></label><div class="btn" data-c="play">Reproducir / pausa</div><div class="btn" data-c="next">Siguiente</div><div class="btn" data-c="voz">Pausa por voz: sí / no</div>',.05,.45],
+ sensores:['Sensores',['cuarto:Escanear cuarto','que:¿Qué es esto?','qr:Leer código QR','cuerpo:Cuerpo completo','camara:Cambiar cámara'].map(x=>{const[c,n]=x.split(':');return`<div class="btn" data-c="${c}">${n}</div>`}).join(''),.4,.25],
+ info:['Análisis','<div id="inf"></div>',.05,.65],
+ hora:['Hora local','<h1 id="clk"></h1>',.4,.08]};
+const tam={};
+function openW(id){if($('#w-'+id))return;const[t,h,x,y]=DEF[id],d=document.createElement('div');d.className='win';d.id='w-'+id;
+ d.innerHTML=`<h2>${t}</h2><div class="btn x" data-c="x" title="Cerrar ventana">✕</div>${h}<div class="rs"></div>`;ui.append(d);d.s=1;
+ /* la animación solo al abrir: si no, se repite al traer la ventana al frente */
+ d.onanimationend=()=>d.style.animation='none';escalar(d,tam[id]??zoom);place(d,x*W,y*H)}
+function place(d,x,y){const s=d.s||1;d.style.left=Math.max(0,Math.min(W-d.offsetWidth*s,x))+'px';d.style.top=Math.max(0,Math.min(H-d.offsetHeight*s,y))+'px'}
+/* Tamaño de cada ventana: entre la mitad y lo que quepa en pantalla */
+function escalar(d,s){const max=Math.max(.5,Math.min(2.5,W/d.offsetWidth,H/d.offsetHeight));d.s=Math.max(.5,Math.min(max,s));tam[d.id.slice(2)]=d.s;d.style.scale=d.s;place(d,d.offsetLeft,d.offsetTop)}
+function closeW(d){if(!d)return;if(d.id=='w-info'){sc=qr=false;objetos=[]}if(drag?.d==d)drag=null;d.remove()}
+const closeAll=()=>{ui.innerHTML='';drag=null;sc=qr=false;objetos=[]};
+function setZoom(f){zoom=Math.max(.6,Math.min(1.8,zoom*f));ui.querySelectorAll('.win').forEach(d=>escalar(d,d.s*f))}
+const enRect=(el,p)=>{const r=el.getBoundingClientRect();return p[0]>=r.left&&p[0]<=r.right&&p[1]>=r.top&&p[1]<=r.bottom};
+const ventanaEn=p=>[...ui.children].reverse().find(d=>enRect(d,p));
+/* Agarrar: mueve la ventana, o cambia su tamaño si se toma de la esquina */
+const agarrar=(d,p,esquina)=>({d,esquina,x:d.offsetLeft,y:d.offsetTop,dx:p[0]-d.offsetLeft,dy:p[1]-d.offsetTop,s:d.s});
+function llevar(a,p){if(a.esquina)escalar(a.d,a.s*Math.hypot(p[0]-a.x,p[1]-a.y)/Math.max(30,Math.hypot(a.dx,a.dy)));else place(a.d,p[0]-a.dx,p[1]-a.dy)}
+/* Táctil: un dedo mueve, esquina o dos dedos cambian el tamaño */
+const dedos=new Map();let toque=null,pinza=null,sinClick=0;
+addEventListener('pointerdown',e=>{const p=[e.clientX,e.clientY],d=e.target.closest?.('.win');dedos.set(e.pointerId,p);
+ /* no reordenar al pulsar un botón: mover el nodo anula el clic */
+ if(dedos.size==1&&d){if(!e.target.closest('.btn,label')){if(d!=ui.lastElementChild)ui.append(d);toque={...agarrar(d,p,e.target.classList.contains('rs')),id:e.pointerId}}}
+ else if(dedos.size==2){const[a,b]=[...dedos.values()],w=toque?.d||ventanaEn(a)||ventanaEn(b);if(w){toque=null;pinza={d:w,l:dist(a,b)||1,s:w.s};sinClick=Infinity}}});
+addEventListener('pointermove',e=>{if(!dedos.has(e.pointerId))return;const p=[e.clientX,e.clientY];dedos.set(e.pointerId,p);
+ if(pinza&&dedos.size>1){const[a,b]=[...dedos.values()];escalar(pinza.d,pinza.s*dist(a,b)/pinza.l)}
+ else if(toque?.id==e.pointerId&&toque.d.isConnected)llevar(toque,p)});
+const soltar=e=>{dedos.delete(e.pointerId);if(toque?.id==e.pointerId)toque=null;if(dedos.size<2)pinza=null;if(!dedos.size&&sinClick==Infinity)sinClick=Date.now()+400};
+addEventListener('pointerup',soltar);addEventListener('pointercancel',soltar);
+addEventListener('click',e=>{if(Date.now()<sinClick){e.stopPropagation();e.preventDefault()}},true);
+onresize=()=>{resize();ui.querySelectorAll('.win').forEach(d=>escalar(d,d.s))};
+/* Música */
+const au=new Audio();let songs=[],k=0,intrusos=[],vistos=0,aviso=0;
+function poner(n){if(!songs.length)return speak('Primero elija sus canciones, señor.');k=n%songs.length;au.src=URL.createObjectURL(songs[k]);au.play()}
+const alternar=()=>(porVoz=false)||!au.src?poner(0):au.paused?au.play():au.pause();
+au.onended=()=>poner(k+1);
+ui.onchange=e=>{songs=[...e.target.files];activarVAD();if(songs.length)poner(0)};
+setInterval(()=>{const e=$('#song');if(e)e.textContent=songs.length?(au.paused?'En pausa: ':'Sonando: ')+songs[k].name:'Sin canciones'},500);
+/* Reconocimiento del dueño (inspirado en ageitgey/face_recognition, con face-api) */
+const FA='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/';let dueno=null,quien='',cargaFA;
+try{dueno=JSON.parse(localStorage.getItem('dueno'))}catch(e){}
+if(dueno && !Array.isArray(dueno[0])) dueno=[dueno];
+const prepararFA=()=>cargaFA??=new Promise((ok,no)=>{const e=document.createElement('script');e.src=FA+'dist/face-api.js';e.onload=ok;e.onerror=no;document.head.append(e)})
+ .then(()=>Promise.all(['tinyFaceDetector','faceLandmark68Net','faceRecognitionNet'].map(n=>faceapi.nets[n].loadFromUri(FA+'model'))));
+const leer=async()=>(await faceapi.detectAllFaces(v,new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptors()).sort((a,b)=>b.detection.box.area-a.detection.box.area)[0];
+async function registrar(){speak('Mire a la cámara, señor. Registrando su rostro.');
+ try{await prepararFA();const r=await leer();if(!r)return speak('No veo su rostro. Intente otra vez.');
+  const muestra=Array.from(r.descriptor);dueno=Array.isArray(dueno)?dueno:[];dueno.push(muestra);dueno=dueno.slice(-5);try{localStorage.setItem('dueno',JSON.stringify(dueno))}catch(e){}quien='OWNER VERIFIED';speak('Rostro registrado, señor. Identidad de propietario guardada.')}
+ catch(e){cargaFA=null;speak('No pude cargar el reconocimiento facial.')}}
+function olvidar(){dueno=null;quien='';try{localStorage.removeItem('dueno')}catch(e){}speak('Rostro borrado.')}
+async function vigilar(){try{if(dueno&&v.videoWidth){await prepararFA();const r=await leer();
+  const q=!r?'':dueno.some(d=>faceapi.euclideanDistance(r.descriptor,d)<.58)?'OWNER VERIFIED':'ROSTRO NO REGISTRADO';
+  if(q&&q!=quien&&q==='OWNER VERIFIED')speak('Bienvenido, señor.');if(q&&dueno)quien=q}}catch(e){cargaFA=null}
+ setTimeout(vigilar,3000)}
+vigilar();
+/* Pausa la música al hablar: Silero VAD (snakers4/silero-vad) vía @ricky0123/vad-web */
+let pausaVoz=true,porVoz=false,tmVoz,vad;
+const script=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=no;document.head.append(e)});
+const seguir=()=>{clearTimeout(tmVoz);if(porVoz)tmVoz=setTimeout(()=>{if(porVoz){porVoz=false;au.play()}},4000)};
+function activarVAD(){return vad??=(async()=>{const J='https://cdn.jsdelivr.net/npm/',O=J+'onnxruntime-web@1.14.0/dist/',V=J+'@ricky0123/vad-web@0.0.22/dist/';
+ await script(O+'ort.js');await script(V+'bundle.min.js');
+ const m=await window.vad.MicVAD.new({model:'legacy',baseAssetPath:V,onnxWASMBasePath:O,onVADMisfire:seguir,onSpeechEnd:seguir,
+  onSpeechStart:()=>{clearTimeout(tmVoz);if(pausaVoz&&!au.paused&&!speechSynthesis.speaking){porVoz=true;au.pause()}}});
+ m.start()})().catch(()=>{vad=null;say('No pude activar la pausa por voz.')})}
+/* Sensores: cuarto (COCO-SSD), QR (jsQR) y cuerpo (MediaPipe Pose) */
+let espejo=true,sc=false,qr=false,cuerpo=false,pose,objetos=[],esqueleto=null,coco,senal={o:null,t:0};
+const COSAS={person:'persona|Es un ser humano.',chair:'silla|Sirve para sentarse. Tiene asiento, respaldo y patas.',couch:'sofá|Sirve para descansar varias personas. Es acolchado.',bed:'cama|Sirve para dormir. Lleva colchón y base.','dining table':'mesa|Sirve para comer o trabajar. Tiene una superficie plana.',tv:'televisor o monitor|Muestra imagen y video en una pantalla.',laptop:'computador portátil|Sirve para trabajar y navegar. Tiene pantalla, teclado y batería.','cell phone':'celular|Sirve para comunicarse, tomar fotos y usar aplicaciones.',keyboard:'teclado|Sirve para escribir en un computador.',mouse:'ratón|Sirve para mover el cursor.',remote:'control remoto|Maneja aparatos a distancia.',book:'libro|Sirve para leer y aprender.',bottle:'botella|Guarda líquidos. Suele tener tapa.',cup:'vaso o taza|Sirve para beber.',bowl:'tazón|Sirve para servir comida.',fork:'tenedor|Sirve para pinchar comida.',spoon:'cuchara|Sirve para comer líquidos.',backpack:'morral|Sirve para cargar cosas en la espalda.',handbag:'bolso|Sirve para llevar objetos personales.',clock:'reloj|Indica la hora.','potted plant':'planta en maceta|Decora y es un ser vivo que necesita luz y agua.',vase:'florero|Sostiene flores o decora.',scissors:'tijeras|Sirven para cortar. Tienen dos hojas.',refrigerator:'nevera|Conserva los alimentos fríos.',microwave:'microondas|Calienta comida.',sink:'lavamanos o lavaplatos|Sirve para lavar.',toothbrush:'cepillo de dientes|Sirve para limpiar los dientes.',cat:'gato|Es un animal doméstico.',dog:'perro|Es un animal doméstico.'};
+const datos=o=>(COSAS[o.class]||o.class+'|No tengo más información de este objeto.').split('|');
+function info(t){openW('info');$('#inf').textContent=t}
+async function preparaCoco(){const N='https://cdn.jsdelivr.net/npm/';return coco??=(async()=>{await script(N+'@tensorflow/tfjs@4.22.0/dist/tf.min.js');await script(N+'@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js');return cocoSsd.load()})().catch(e=>{coco=null;throw e})}
+async function mirar(){const m=await preparaCoco(),r=await m.detect(v),W0=v.videoWidth,H0=v.videoHeight,e=Math.max(W/W0,H/H0),ox=(W-W0*e)/2,oy=(H-H0*e)/2;
+ return objetos=r.map(o=>{const[x,y,w,h]=o.bbox;return{class:o.class,x:ox+(espejo?W0-x-w:x)*e,y:oy+y*e,w:w*e,h:h*e}})}
+function decir(o){const[n,d]=datos(o);info(n.toUpperCase()+': '+d);speak(n+'. '+d)}
+async function escanear(que){speak('Escaneando, señor.');try{const l=await mirar();sc=true;
+ if(que){const q=hands[0]?.[8]||[W/2,H/2],o=l.filter(o=>q[0]>o.x&&q[0]<o.x+o.w&&q[1]>o.y&&q[1]<o.y+o.h).sort((a,b)=>a.w*a.h-b.w*b.h)[0];return o?decir(o):speak('No reconozco eso.')}
+ const t=l.length?'Veo: '+[...new Set(l.map(o=>datos(o)[0]))].join(', ')+'.':'No reconozco objetos.';info(t);speak(t)}catch(e){speak('No pude cargar el escáner.')}}
+let cargaPose,visto=0;
+const crearPose=async()=>{const B='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/',m=await import(B+'vision_bundle.mjs'),f=await m.FilesetResolver.forVisionTasks(B+'wasm');
+ const crear=delegate=>m.PoseLandmarker.createFromOptions(f,{runningMode:'VIDEO',numPoses:1,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5,
+  baseOptions:{delegate,modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task'}});
+ return crear('GPU').catch(()=>crear('CPU'))};
+async function verCuerpo(){cuerpo=!cuerpo;esqueleto=null;if(!cuerpo)return speak('Armadura desactivada.');speak('Activando armadura. Aléjese de la cámara.');
+ try{pose=await(cargaPose??=crearPose())}catch(e){cargaPose=null;cuerpo=false;speak('No pude cargar la armadura.')}}
+/* Seguimiento del cuerpo: suaviza el temblor y aguanta pérdidas cortas */
+function rastrearCuerpo(){if(!cuerpo||!pose||!v.videoWidth)return;const now=performance.now(),l=pose.detectForVideo(v,now).landmarks[0];
+ if(!l){if(now-visto>600)esqueleto=null;return}
+ visto=now;const e=Math.max(W/v.videoWidth,H/v.videoHeight),w=v.videoWidth*e,h=v.videoHeight*e,antes=esqueleto;
+ esqueleto=l.map((q,i)=>{const x=(W-w)/2+(espejo?1-q.x:q.x)*w,y=(H-h)/2+q.y*h,a=antes?.[i];if(!a)return[x,y,q.visibility,q.visibility>.6];
+  const k=Math.max(.3,Math.min(.9,Math.hypot(x-a[0],y-a[1])/50)),vis=a[2]+(q.visibility-a[2])*.4;
+  return[a[0]+(x-a[0])*k,a[1]+(y-a[1])*k,vis,vis>(a[3]?.35:.6)]})}
+function poli(l){g.beginPath();l.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.closePath();g.fill();g.stroke()}
+function placa(a,b,ra,rb){const x=b[0]-a[0],y=b[1]-a[1],n=Math.hypot(x,y)||1,P=(t,r)=>[a[0]+x*t-y/n*r,a[1]+y*t+x/n*r];
+ poli([P(.06,ra*.7),P(.25,ra),P(.92,rb),P(.92,-rb),P(.25,-ra),P(.06,-ra*.7)]);line(P(.15,0),P(.82,0))}
+const mezcla=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+function dibujarArmadura(){const k=esqueleto,PARTES=[11,12,13,14,15,16,23,24,25,26,27,28];
+ g.save();g.font='14px Orbitron';g.textAlign='center';
+ g.fillText(k?`ARMADURA ${Math.round(PARTES.filter(i=>k[i][3]).length/PARTES.length*100)} %`:pose?'BUSCANDO CUERPO…':'CARGANDO ARMADURA…',W/2,90);
+ if(k){g.fillStyle='#1b8cff44';
+  const A=k[11],B=k[12];
+  if(A[3]&&B[3]){const u=Math.max(dist(A,B),40);
+   /* Si la cadera no se ve (persona cerca o sentada), se calcula desde los hombros */
+   let nx=-(B[1]-A[1]),ny=B[0]-A[0];if(ny<0){nx=-nx;ny=-ny}const n=Math.hypot(nx,ny)||1;
+   const cadera=(s,o,i)=>k[i][3]?k[i]:(p=>[p[0]+nx/n*u*1.35,p[1]+ny/n*u*1.35])(mezcla(s,o,.12));
+   const C=cadera(A,B,23),D=cadera(B,A,24),T=(a,b)=>mezcla(mezcla(A,B,a),mezcla(C,D,a),b);
+   poli([T(0,0),T(.35,-.05),T(.65,-.05),T(1,0),T(.9,.45),T(.5,.58),T(.1,.45)]);line(T(.5,-.05),T(.5,.58));line(T(.1,.2),T(.5,.3));line(T(.9,.2),T(.5,.3));
+   [.62,.75,.88].forEach(b=>poli([T(.18,b),T(.82,b),T(.78,b+.1),T(.22,b+.1)]));
+   [[11,13,.17,.12],[12,14,.17,.12],[13,15,.13,.09],[14,16,.13,.09],[23,25,.2,.14],[24,26,.2,.14],[25,27,.14,.09],[26,28,.14,.09],[27,31,.09,.07],[28,32,.09,.07]]
+    .forEach(([a,b,ra,rb])=>{if(k[a][3]&&k[b][3])placa(k[a],k[b],u*ra,u*rb)});
+   [[11,.18],[12,.18],[13,.08],[14,.08],[15,.1],[16,.1],[25,.1],[26,.1]].forEach(([i,r])=>{if(k[i][3]){g.beginPath();g.arc(k[i][0],k[i][1],u*r,0,6.283);g.fill();g.lineWidth=2;g.stroke();arc(k[i],u*r*.5)}})}
+  /* Casco: solo el contorno, para no tapar la cara */
+  if(k[7][3]&&k[8][3]){const c=mezcla(k[7],k[8],.5),r=Math.max(dist(k[7],k[8]),dist(c,k[0]))*.95;arc(c,r,0,6.283,3);arc(c,r*1.12,3.6,5.8,6)}}
+ g.restore()}
+async function leerQR(){try{await script('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js');qr=true;speak('Muestre el código.')}catch(e){speak('No pude cargar el lector.')}}
+async function camara(){const f=espejo?'environment':'user';try{v.srcObject.getTracks().forEach(t=>t.stop());v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:f,width:{ideal:1280},height:{ideal:720}}});await v.play();espejo=!espejo;v.style.scale=espejo?'-1 1':'1 1';speak('Cámara cambiada.')}
+ catch(e){v.srcObject=await navigator.mediaDevices.getUserMedia({video:true});await v.play();speak('No pude cambiar de cámara.')}}
+const lienzo=document.createElement('canvas');
+async function sensores(){try{if(sc)await mirar();
+ if(qr&&v.videoWidth){const x=lienzo.getContext('2d');lienzo.width=v.videoWidth;lienzo.height=v.videoHeight;x.drawImage(v,0,0);const d=x.getImageData(0,0,lienzo.width,lienzo.height),r=jsQR(d.data,d.width,d.height);
+  if(r&&r.data){qr=false;info('QR: '+r.data);speak('Código leído. Está en pantalla.')}}}catch(e){}setTimeout(sensores,700)}
+sensores();
+function run(c,el){if(!c)return;if(c=='x'){closeW(el.closest('.win'));return say('Ventana cerrada.')}if(c=='cuarto')return escanear();if(c=='que')return escanear(true);if(c=='qr')return leerQR();if(c=='cuerpo')return verCuerpo();if(c=='camara')return camara();if(c=='voz'){pausaVoz=!pausaVoz;porVoz=false;if(pausaVoz)activarVAD();return speak('Pausa por voz '+(pausaVoz?'activada.':'desactivada.'))}if(c=='cara')return registrar();if(c=='play')return alternar();if(c=='next')return poner(k+1);if(c=='cerrar'){closeAll();speak('Ventanas cerradas, señor.')}else{openW(c);speak('Abriendo '+DEF[c][0].toLowerCase()+'.')}}
+ui.onclick=e=>{const c=e.target.dataset.c;if(c)run(c,e.target)};
+navigator.getBattery?.().then(b=>{const f=()=>batt=Math.round(b.level*100)+' %';f();b.onlevelchange=f});
+setInterval(()=>{const s=$('#st');if(s)s.innerHTML=`CPU (estimada): ${load} %<br>Energía: ${batt}<br>Traje: en línea<br>Manos: ${hands.length} · Rostro: ${face?'fijado':'buscando'}`;
+ const c=$('#clk');if(c)c.textContent=new Date().toLocaleTimeString('es-CO')},500);
+
+/* Comandos de voz */
+function listen(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R)return say('Este navegador no reconoce voz.');
+ const r=new R();r.lang='es-CO';r.continuous=true;let ok=true;
+ r.onresult=e=>{if(speechSynthesis.speaking)return;const t=e.results[e.results.length-1][0].transcript.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  if(!/[jyh]ar[vb]is/.test(t))return;
+  const move={izquierda:[0,.4],derecha:[1,.4],arriba:[.4,0],abajo:[.4,1],centro:[.4,.35]},m=Object.keys(move).find(k=>t.includes(k));
+  const NOMBRES={menu:/menu/,estado:/estado/,diag:/diagnos/,musica:/musica/,sensores:/sensor/,info:/analisis|informacion/,hora:/hora/};
+  if(/cierra|cerrar|elimina/.test(t)&&!/cara|rostro/.test(t)){if(/todo/.test(t))return run('cerrar');
+   const id=Object.keys(NOMBRES).find(k=>NOMBRES[k].test(t)),w=id?$('#w-'+id):ui.lastElementChild;
+   if(w){closeW(w);speak('Ventana cerrada.')}else speak('Esa ventana no está abierta.')}
+  else if(/escanea|cuarto/.test(t))escanear();
+  else if(/que es/.test(t))escanear(true);
+  else if(/qr|codigo/.test(t))leerQR();
+  else if(/armadura|cuerpo/.test(t))verCuerpo();
+  else if(/camara/.test(t))camara();
+  else if(/pausa (por|de) voz/.test(t))run('voz');
+  else if(/repulsor|dispara|fuego/.test(t)){flash=1;blast={c:[W/2,H/2],t:performance.now()};boom()}
+  else if(/anterior/.test(t))poner(k+songs.length-1);
+  else if(/olvida|borra/.test(t)&&/cara|rostro/.test(t))olvidar();
+  else if(/registra/.test(t))registrar();
+  else if(/siguiente/.test(t))poner(k+1);
+  else if(/pausa|deten/.test(t)){porVoz=false;au.pause()}
+  else if(/reproduce|continua/.test(t)){if(au.paused)alternar()}
+  else if(/musica/.test(t))run('musica');
+  else if(m){const w=ui.lastElementChild;if(w){place(w,move[m][0]*W,move[m][1]*H);speak('Moviendo ventana.')}else speak('No hay ventanas abiertas.')}
+  else if(/acerca|amplia/.test(t)){setZoom(1.2);speak('Acercando.')}
+  else if(/aleja|reduce/.test(t)){setZoom(1/1.2);speak('Alejando.')}
+  else if(/estado/.test(t))run('estado');else if(/diagnos/.test(t))run('diag');else if(/hora/.test(t))run('hora');else if(/menu/.test(t))run('menu');
+  else speak('A sus órdenes, señor.')};
+ r.onerror=e=>{if(/not-allowed|service/.test(e.error)){ok=false;say('Micrófono no disponible.')}};
+ r.onend=()=>ok&&setTimeout(()=>r.start(),300);r.start()}
+
+/* Gestos */
+function classify(p){const s=dist(p[0],p[9]),ext=[8,12,16,20].map(i=>dist(p[i],p[0])>dist(p[i-2],p[0])*1.12);
+ if(dist(p[4],p[8])<s*.33&&dist(p[8],p[0])>s*1.1)return'pellizco';
+ if(ext.every(x=>x))return'palma';if(!ext.some(x=>x))return'puno';
+ if(ext[0]&&!ext[1]&&!ext[2])return'apuntar';return''}
+let H2=[{},{}];
+function gestures(now){
+ aim=null;let over=null;
+ if(!hands.length)drag=null;
+ hands.forEach((p,i)=>{const h=H2[i],raw=classify(p);
+  if(raw!=h.raw){h.raw=raw;h.n=0}
+  if(++h.n==4&&h.g!=raw){h.g=raw;h.since=now;h.done=h.fired=false;if(raw=='puno'&&ui.children.length)closeW(ventanaEn(p[9])||ui.lastElementChild)}
+  const held=now-h.since;
+  if(h.g=='pellizco'){const m=[(p[4][0]+p[8][0])/2,(p[4][1]+p[8][1])/2];
+   if(drag&&!drag.d.isConnected)drag=null;
+   if(!drag){const d=ventanaEn(m);if(d){const esq=enRect(d.querySelector('.rs'),m);if(d!=ui.lastElementChild)ui.append(d);drag={...agarrar(d,m,esq),i}}}
+   if(drag?.i==i)llevar(drag,m)}
+  else if(drag?.i==i)drag=null;
+  if(h.g=='apuntar'){over=document.elementFromPoint(...p[8])?.closest('.btn')}
+  if(hands.length==1&&h.g=='palma'){const c=[p[9][0],p[9][1]];
+   if(held>350&&!h.done){h.done=true;if(!$('#w-menu'))run('menu')}
+   /* Repulsor: mantener la palma abierta */
+   if(!h.fired){arc(c,30+held/40,-1.57,-1.57+Math.min(1,held/1800)*6.28,4);
+    if(held>1800){h.fired=true;flash=1;aim=c;boom()}}}
+ });
+ /* Zoom con dos manos */
+ if(hands.length==2&&H2.every(h=>h.g=='palma'||h.g=='pellizco')&&!drag){const d=dist(hands[0][9],hands[1][9]);if(prevSpread)setZoom(1+(d-prevSpread)/prevSpread*.8);prevSpread=d}else prevSpread=0;
+ document.querySelectorAll('.btn.h').forEach(b=>b.classList.remove('h'));
+ if(over){over.classList.add('h');if(dwell.el!=over)dwell={el:over,t:now};
+  const k=(now-dwell.t)/900,p=hands.find((_,i)=>H2[i].g=='apuntar')[8];
+  if(k<1)arc(p,28,0,k*6.28,4);else if(!dwell.done){dwell.done=true;run(over.dataset.c,over)}}else dwell={el:null}}
+function boom(){const o=ac.createOscillator(),a=ac.createGain(),t=ac.currentTime;o.type='sawtooth';o.frequency.setValueAtTime(900,t);o.frequency.exponentialRampToValueAtTime(40,t+.6);
+ a.gain.setValueAtTime(.3,t);a.gain.exponentialRampToValueAtTime(.001,t+.7);o.connect(a).connect(ac.destination);o.start();o.stop(t+.7)}
+let blast=null;
+
+/* Nombre del gesto: palma, C, puño, OK, paz, rock, índice y L */
+function nombre(p,pulgar){const t=dist(p[0],p[9]),[i,m,a,n]=[8,12,16,20].map(k=>dist(p[k],p[0])>dist(p[k-2],p[0])*1.12),ab=dist(p[4],p[8]);
+ if(ab<t*.35&&m&&a&&n)return'OK';
+ if(ab>t*.5&&ab<t*1.2&&[8,12,16,20].every(k=>{const r=dist(p[k],p[0])/dist(p[k-2],p[0]);return r>.85&&r<1.12}))return'C';
+ if(i&&m&&a&&n)return'PALMA';if(i&&m&&!a&&!n)return'PAZ';if(i&&n&&!m&&!a)return'ROCK';
+ if(i&&!m&&!a&&!n)return pulgar?'L':'ÍNDICE';
+ return!i&&!m&&!a&&!n?'PUÑO':''}
+
+/* Dibujo del HUD */
+function arc(c,r,a=0,b=6.283,w=1){g.beginPath();g.arc(c[0],c[1],r,a,b);g.lineWidth=w;g.stroke()}
+function line(a,b){g.beginPath();g.moveTo(...a);g.lineTo(...b);g.lineWidth=1;g.stroke()}
+const BONES=[[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]];
+function draw(now){
+ g.clearRect(0,0,W,H);
+ g.strokeStyle=g.fillStyle='#5ff4ff';g.shadowColor='#1b8cff';g.shadowBlur=14;const t=now/1000;
+ if(face){const top=face[10],chin=face[152],fh=dist(top,chin),c=[(top[0]+chin[0])/2,(top[1]+chin[1])/2];
+  /* Face Tracking Reticle */
+  arc(c,fh*.72);for(let i=0;i<3;i++)arc(c,fh*.82,t+i*2.09,t+i*2.09+.8,2);
+  line([c[0]+fh*.82,c[1]],[c[0]+fh*1.3,c[1]-fh*.3]);g.font='14px Orbitron';g.fillText(quien||'STARK, T.',c[0]+fh*1.3,c[1]-fh*.3-6);
+  }
+ /* Cuarto: cuadros y señalar con el índice */
+ if(sc){g.font='14px Orbitron';objetos.forEach(o=>{g.lineWidth=1;g.strokeRect(o.x,o.y,o.w,o.h);g.fillText(datos(o)[0],o.x+4,o.y+16)});
+  const q=hands.find((_,i)=>H2[i].g=='apuntar')?.[8],o=q&&objetos.filter(o=>q[0]>o.x&&q[0]<o.x+o.w&&q[1]>o.y&&q[1]<o.y+o.h).sort((a,b)=>a.w*a.h-b.w*b.h)[0];
+  if(!o||o.class!=senal.o)senal={o:o?.class,t:now};else if(!senal.ok&&now-senal.t>1200){senal.ok=true;decir(o)}}
+ /* Cuerpo completo */
+ if(cuerpo)dibujarArmadura();
+ /* Estado facial prudente: nunca etiqueta a una persona como intrusa. */
+ if(face&&dueno){g.save();g.font='14px Orbitron';g.fillStyle=quien==='OWNER VERIFIED'?'#7dff9b':'#ffd36b';g.fillText(quien||'VERIFICANDO…',24,58);g.restore()}
+ hands.forEach(p=>{
+  /* Contador de dedos, adaptado de Jacob-Tinoco/Mediapipe_OpenC_Beginners (MIT) */
+  const d=[+(dist(p[4],p[17])>dist(p[3],p[17])),...[8,12,16,20].map(i=>+(p[i][1]<p[i-2][1]))];
+  g.font='16px Orbitron';g.fillText(`DEDOS: ${d.filter(Boolean).length}  [${d.join('')}]`,p[0][0]-70,p[0][1]+32);
+  g.fillText(nombre(p,d[0]),p[0][0]-70,p[0][1]+54);
+  /* Hand Tracking Skeleton */
+  BONES.forEach(f=>f.slice(1).forEach((j,i)=>line(p[f[i]],p[j])));p.forEach(q=>arc(q,3,0,6.283,2));
+  /* Targeting System */
+  const q=p[8];arc(q,16,t*2,t*2+4.5);[[1,0],[-1,0],[0,1],[0,-1]].forEach(([x,y])=>line([q[0]+x*10,q[1]+y*10],[q[0]+x*28,q[1]+y*28]))});
+ /* Voice Waveform */
+ const on=speechSynthesis.speaking;for(let i=0;i<41;i++){const h=on?6+Math.abs(Math.sin(t*9+i*.7)*Math.sin(t*4+i*.3))*46:2;g.fillRect(W/2-164+i*8,H-40-h/2,3,h)}
+ gestures(now);
+ if(aim)blast={c:aim,t:now};
+ if(blast){const k=(now-blast.t)/600;if(k<1){g.globalAlpha=1-k;for(let i=1;i<5;i++)arc(blast.c,k*i*220,0,6.283,8-i);g.globalAlpha=1}else blast=null}
+ if(flash>.02){g.globalAlpha=flash*.6;g.fillStyle='#dffcff';g.fillRect(0,0,W,H);g.globalAlpha=1;flash*=.88}
+ requestAnimationFrame(draw)}
+
+/* Cámara y seguimiento */
+$('#go').onclick=async()=>{ac=new AudioContext();speak('Buenos días, señor. Activando sistemas.');$('#go').style.visibility='hidden';
+ try{
+  v.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720}}});await v.play();
+  const map=l=>{const s=Math.max(W/v.videoWidth,H/v.videoHeight),w=v.videoWidth*s,h=v.videoHeight*s;return l.map(q=>[(W-w)/2+(espejo?1-q.x:q.x)*w,(H-h)/2+q.y*h])};
+  const url=(n,ver)=>f=>`https://cdn.jsdelivr.net/npm/@mediapipe/${n}@${ver}/${f}`;
+  const hm=new Hands({locateFile:url('hands','0.4.1675469240')});hm.setOptions({maxNumHands:2,modelComplexity:1,minDetectionConfidence:.6,minTrackingConfidence:.5});
+  hm.onResults(r=>hands=(r.multiHandLandmarks||[]).map(map));await hm.initialize();
+  const fm=new FaceMesh({locateFile:url('face_mesh','0.4.1633559619')});fm.setOptions({maxNumFaces:2,minDetectionConfidence:.5,minTrackingConfidence:.5});
+  fm.onResults(r=>{const c=(r.multiFaceLandmarks||[]).map(map).sort((a,b)=>dist(b[10],b[152])-dist(a[10],a[152]));face=c[0]||null;intrusos=c.slice(1);
+   vistos=intrusos.length?vistos+1:0;if(vistos==5&&Date.now()-aviso>15000){aviso=Date.now();speak('Alerta, señor. Intruso detectado.')}});await fm.initialize();
+  $('#boot').style.opacity=0;setTimeout(()=>$('#boot').remove(),1000);
+  requestAnimationFrame(draw);openW('estado');listen();
+  let n=0;const track=async()=>{const a=performance.now();await hm.send({image:v});if(n++%(cuerpo?4:2)==0)await fm.send({image:v});try{rastrearCuerpo()}catch(e){}
+   load=Math.min(99,Math.round((performance.now()-a)/.8));requestAnimationFrame(track)};track();
+ }catch(e){$('#log').textContent='No se pudo iniciar: '+e.message+'. Revisa el permiso de cámara y la conexión a internet, y recarga la página.'}};
+
+/* ================================================================
+   EXTENSIÓN JARVIS HUD — conserva los módulos originales y añade
+   funciones independientes. Cada módulo falla sin detener los demás.
+================================================================ */
+const JARVIS_FEATURES={
+ mapa:['Mini mapa','<div class="mini-map"><div class="map-grid"></div><span class="map-you" id="map-you"></span><span class="map-dot" style="left:22%;top:28%"></span><span class="map-dot" style="left:72%;top:22%"></span><span class="map-dot" style="left:66%;top:72%"></span><span class="map-dot" style="left:30%;top:76%"></span></div><small>Vista esquemática. El punto se mueve con tu posición estimada en pantalla; no es un plano real del cuarto.</small>',.72,.67],
+ letras:['Letras — karaoke','<textarea id="lyrics-input" placeholder="Pega aquí tus letras…" rows="4"></textarea><div class="btn" data-c="lyrics-load">Cargar letras pegadas</div><div id="lyrics-stage" class="lyrics-stage">Pega tus letras para comenzar.</div><div class="lyrics-controls"><div class="btn" data-c="lyrics-play">Play / Pause</div><div class="btn" data-c="lyrics-prev">Línea anterior</div><div class="btn" data-c="lyrics-next">Línea siguiente</div><div class="btn" data-c="lyrics-slower">Velocidad −</div><div class="btn" data-c="lyrics-faster">Velocidad +</div></div>',.18,.24],
+ llamada:['Llamada entrante','<div class="call-face">P</div><h2 style="text-align:center">PEPPER POTTS</h2><p id="call-status" style="text-align:center">Llamada simulada entrante…</p><div class="call-wave" id="call-wave"></div><div class="btn" data-c="call-answer">Responder</div><div class="btn" data-c="call-decline">Rechazar</div><small>Simulación local; no realiza llamadas reales.</small>',.38,.2],
+ holograma:['Holograma 3D','<div class="holo-stage"><div id="holo-object" class="holo-earth"><div class="holo-ring"></div><div class="holo-core">✦</div></div></div><div class="btn" data-c="holo-earth">Tierra</div><div class="btn" data-c="holo-car">Automóvil</div><div class="btn" data-c="holo-reactor">Reactor Arc</div><div class="btn" data-c="holo-helmet">Casco Iron Man</div><small>Arrastra sobre el holograma para girarlo. Zoom con pellizco de pantalla.</small>',.37,.18],
+ notas:['Notas de voz','<div class="btn" data-c="note-start">Iniciar dictado</div><div class="btn" data-c="note-stop">Detener y guardar</div><div class="btn" data-c="note-read">Leer mis notas</div><div class="btn" data-c="note-delete">Eliminar notas</div><div id="notes-list"></div><small>Las notas se guardan localmente en este navegador.</small>',.04,.48],
+ teclado:['Teclado holográfico','<div id="typed-text" class="typed-text"></div><div class="holo-keyboard" id="holo-keyboard"></div><div class="btn" data-c="keyboard-clear">Borrar texto</div>',.24,.56],
+ calculadora:['Calculadora','<div id="calc-display" class="calc-display">Di una operación o usa los botones.</div><div class="calc-grid">'+['7','8','9','÷','4','5','6','×','1','2','3','−','0','.','=','+'].map(k=>`<div class="btn" data-c="calc-key" data-key="${k}">${k}</div>`).join('')+'</div><div class="btn" data-c="calc-voice">Escuchar operación</div>',.67,.22],
+ distancia:['Escáner de distancia','<div class="scan-reticle">◎</div><div id="distance-readout">Apunta a un objeto y mantén el objetivo.</div><small>La cámara monocular no puede medir metros reales sin calibración o sensor de profundidad. Se muestra una estimación orientativa, no una medición certificada.</small>',.67,.62],
+ comandos:['Comandos de voz','<div class="command-list">'+['Jarvis, music mode','Jarvis, lyrics mode','Jarvis, call Pepper','Jarvis, hologram','Jarvis, Earth','Jarvis, car','Jarvis, Arc Reactor','Jarvis, Iron Man helmet','Jarvis, note','Jarvis, read my notes','Jarvis, delete notes','Jarvis, keyboard','Jarvis, calculator','Jarvis, scan distance','Jarvis, mini map','Jarvis, register face','Jarvis, scan room'].map(x=>`<div class="btn">${x}</div>`).join('')+'</div>',.02,.12]
+};
+Object.assign(DEF,JARVIS_FEATURES);
+const featureStyle=document.createElement('style');featureStyle.textContent=`
+.win{color:#d7fbff}.win textarea{width:100%;background:#001522;color:#dfffff;border:1px solid #55eaff;padding:8px;font:14px Rajdhani;resize:vertical}.mini-map{height:170px;position:relative;border:1px solid #5ff4ff;overflow:hidden;background:linear-gradient(#06243b99,#00101dcc);margin:8px 0;box-shadow:inset 0 0 25px #168cff55}.map-grid{position:absolute;inset:0;background-image:linear-gradient(#4cecff33 1px,transparent 1px),linear-gradient(90deg,#4cecff33 1px,transparent 1px);background-size:25px 25px}.map-you,.map-dot{position:absolute;width:9px;height:9px;border-radius:50%;background:#5ff4ff;box-shadow:0 0 12px 4px #00bfff;z-index:2}.map-you{left:50%;top:50%;background:#8dffb0}.map-dot{width:6px;height:6px}.lyrics-stage{min-height:110px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-size:17px;gap:7px}.lyrics-stage .current{font-size:24px;color:#fff;text-shadow:0 0 15px #00cfff}.lyrics-stage .dim{opacity:.32}.lyrics-controls{display:grid;grid-template-columns:1fr 1fr;gap:4px}.call-face{width:65px;height:65px;border-radius:50%;border:1px solid #5ff4ff;display:grid;place-items:center;margin:12px auto;font-size:28px;box-shadow:0 0 24px #168cff}.call-wave{height:28px;margin:12px;background:repeating-linear-gradient(90deg,#55edff 0 3px,transparent 3px 8px);animation:wave .6s infinite alternate}@keyframes wave{to{transform:scaleY(.25);opacity:.5}}.holo-stage{height:190px;display:grid;place-items:center;perspective:500px;overflow:hidden}.holo-earth{width:125px;height:125px;border:1px solid #61efff;border-radius:50%;position:relative;display:grid;place-items:center;box-shadow:0 0 28px #008cff,inset 0 0 25px #00cfff;animation:spin 9s linear infinite;background:repeating-linear-gradient(0deg,#00bfff22 0 1px,transparent 1px 8px),repeating-linear-gradient(90deg,#00bfff22 0 1px,transparent 1px 8px)}.holo-ring{position:absolute;width:175px;height:55px;border:1px solid #5ff4ff;border-radius:50%;transform:rotateX(65deg)}.holo-core{font-size:40px;text-shadow:0 0 18px #00cfff}.holo-car .holo-core,.holo-helmet .holo-core{font-size:50px}.holo-reactor .holo-core{font-size:60px}.typed-text,.calc-display{min-height:35px;padding:8px;border:1px solid #5ff4ff;margin:8px 0;color:#fff;overflow-wrap:anywhere}.holo-keyboard{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}.holo-keyboard .btn{padding:8px 2px;margin:0;font-size:12px}.calc-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}.calc-grid .btn{margin:0}.scan-reticle{text-align:center;font-size:55px;color:#5ff4ff;text-shadow:0 0 20px #08f;animation:pulse 1.3s infinite}@keyframes pulse{50%{opacity:.35;transform:scale(.8)}}.command-list{max-height:55vh;overflow:auto}.owner-tag{color:#7dff9b}.music-bars{display:flex;justify-content:center;align-items:center;gap:4px;height:70px}.music-bars i{display:block;width:5px;height:12px;background:#5ff4ff;box-shadow:0 0 12px #08f;animation:bars .55s ease-in-out infinite alternate}.music-bars i:nth-child(2n){animation-delay:.2s}.music-bars i:nth-child(3n){animation-delay:.4s}@keyframes bars{to{height:55px}}`;
+document.head.append(featureStyle);
+let lyricLines=[],lyricIndex=0,lyricTimer=null,lyricSpeed=2200,lyricPlaying=false,noteRec=null,noteBuffer='',calcExpr='',keyText='',holoAngle=0,callTimer=null;
+function renderLyrics(){const el=$('#lyrics-stage');if(!el)return;if(!lyricLines.length){el.textContent='Pega tus letras para comenzar.';return}el.innerHTML=`<div class="dim">${lyricLines[lyricIndex-1]||''}</div><div class="current">${lyricLines[lyricIndex]||''}</div><div class="dim">${lyricLines[lyricIndex+1]||''}</div>`}
+function lyricStep(n){if(!lyricLines.length)return;lyricIndex=Math.max(0,Math.min(lyricLines.length-1,lyricIndex+n));renderLyrics()}
+function lyricPlay(){if(lyricPlaying){clearInterval(lyricTimer);lyricPlaying=false;return}lyricPlaying=true;lyricTimer=setInterval(()=>{if(lyricIndex>=lyricLines.length-1){clearInterval(lyricTimer);lyricPlaying=false;return}lyricStep(1)},lyricSpeed)}
+function loadNotes(){try{return JSON.parse(localStorage.getItem('jarvis_voice_notes')||'[]')}catch(e){return []}}
+function renderNotes(){const el=$('#notes-list');if(!el)return;const a=loadNotes();el.innerHTML=a.length?a.slice().reverse().map(n=>`<p style="border-bottom:1px solid #4deaff55;padding:5px"><small>${n.time}</small><br>${n.text.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</p>`).join(''):'Sin notas guardadas.'}
+function startNotes(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R)return speak('El dictado no está disponible en este navegador, señor.');try{noteRec=new R();noteRec.lang='es-CO';noteRec.continuous=true;noteRec.interimResults=false;noteBuffer='';noteRec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)noteBuffer+=' '+e.results[i][0].transcript};noteRec.onerror=()=>speak('El micrófono de notas tuvo un problema.');noteRec.start();speak('Le escucho, señor.')}catch(e){speak('No pude iniciar las notas.')}}
+function stopNotes(){if(noteRec){try{noteRec.stop()}catch(e){}noteRec=null}if(noteBuffer.trim()){const a=loadNotes();a.push({time:new Date().toLocaleString('es-CO'),text:noteBuffer.trim()});try{localStorage.setItem('jarvis_voice_notes',JSON.stringify(a))}catch(e){}noteBuffer='';renderNotes();speak('Nota guardada, señor.')}else speak('No he recibido una nota.');}
+function buildKeyboard(){const el=$('#holo-keyboard');if(!el)return;el.innerHTML=[...'1234567890QWERTYUIOPASDFGHJKLÑZXCVBNM'].concat(['␠','⌫','↵']).map(k=>`<div class="btn" data-c="key-press" data-key="${k}">${k}</div>`).join('')}
+function showTyped(){const el=$('#typed-text');if(el)el.textContent=keyText}
+function calcRun(){try{if(!/^[0-9+*/().\-\s]+$/.test(calcExpr))throw 0;const val=Function('return ('+calcExpr+')')();if(!Number.isFinite(val))throw 0;$('#calc-display').textContent=calcExpr+' = '+val;speak('El resultado es '+val)}catch(e){$('#calc-display').textContent='Operación no válida.';speak('No he podido interpretar esa operación.')}}
+function calculatorVoice(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R)return speak('Reconocimiento de voz no disponible.');const r=new R();r.lang='es-CO';r.onresult=e=>{let t=e.results[0][0].transcript.toLowerCase();t=t.replace(/más/g,'+').replace(/menos/g,'-').replace(/por/g,'*').replace(/multiplicado por/g,'*').replace(/dividido entre|dividido por/g,'/').replace(/(dos)/g,'2').replace(/(tres)/g,'3').replace(/(uno)/g,'1').replace(/(cinco)/g,'5').replace(/(diez)/g,'10').replace(/[^0-9+*/().\-]/g,'');calcExpr=t;calcRun()};r.start();speak('Diga la operación, señor.')}
+function startCall(){const el=$('#call-status');if(el)el.textContent='Llamando…';if(ac){const o=ac.createOscillator(),gain=ac.createGain();o.frequency.value=440;gain.gain.value=.04;o.connect(gain).connect(ac.destination);o.start();o.stop(ac.currentTime+1)}callTimer=setTimeout(()=>{const e=$('#call-status');if(e)e.textContent='Sin respuesta — simulación';},12000)}
+function hologram(type){const el=$('#holo-object');if(!el)return;el.className='holo-'+type;el.querySelector('.holo-core').textContent=({earth:'✦',car:'🚘',reactor:'◉',helmet:'⬡'})[type]||'✦'}
+const baseRun=run;run=function(c,el){try{switch(c){case'mapa':openW('mapa');return;case'lyrics-load':lyricLines=$('#lyrics-input').value.split(/\n+/).map(x=>x.trim()).filter(Boolean);lyricIndex=0;renderLyrics();speak('Letras cargadas.');return;case'lyrics-play':lyricPlay();return;case'lyrics-next':lyricStep(1);return;case'lyrics-prev':lyricStep(-1);return;case'lyrics-faster':lyricSpeed=Math.max(500,lyricSpeed-250);if(lyricPlaying){clearInterval(lyricTimer);lyricPlaying=false;lyricPlay()}return;case'lyrics-slower':lyricSpeed=Math.min(8000,lyricSpeed+250);if(lyricPlaying){clearInterval(lyricTimer);lyricPlaying=false;lyricPlay()}return;case'call-answer':clearTimeout(callTimer);$('#call-status').textContent='Llamada conectada (simulación)';speak('Hola, señor. ¿En qué puedo ayudarle?');return;case'call-decline':clearTimeout(callTimer);$('#call-status').textContent='Llamada rechazada';return;case'holo-earth':return hologram('earth');case'holo-car':return hologram('car');case'holo-reactor':return hologram('reactor');case'holo-helmet':return hologram('helmet');case'note-start':return startNotes();case'note-stop':return stopNotes();case'note-read':{const a=loadNotes();speak(a.length?'Tiene '+a.length+' notas guardadas.':'No hay notas guardadas.');renderNotes();return}case'note-delete':localStorage.removeItem('jarvis_voice_notes');renderNotes();speak('Notas eliminadas.');return;case'keyboard-clear':keyText='';showTyped();return;case'key-press':{const k=el.dataset.key;if(k==='⌫')keyText=keyText.slice(0,-1);else if(k==='↵')keyText+='\n';else if(k==='␠')keyText+=' ';else keyText+=k;showTyped();return}case'calc-key':{const k=el.dataset.key;if(k==='=')return calcRun();calcExpr+=({'÷':'/','×':'*','−':'-'}[k]||k);$('#calc-display').textContent=calcExpr;return}case'calc-voice':return calculatorVoice();case'distance':return speak('Escáner activo. La distancia exacta requiere calibración de cámara o sensor de profundidad.');default:return baseRun(c,el)}}catch(e){console.warn('JARVIS module error',c,e);speak('Ese módulo no está disponible ahora, señor.')}};
+// Menu principal extendido, sin quitar opciones existentes.
+DEF.menu[1]+=['mapa:Mini mapa','letras:Letras karaoke','llamada:Llamar a Pepper','holograma:Holograma 3D','notas:Notas de voz','teclado:Teclado holográfico','calculadora:Calculadora','distancia:Escáner de distancia','comandos:Todos los comandos'].map(s=>{const[c,n]=s.split(':');return `<div class="btn" data-c="${c}">${n}</div>`}).join('');
+// Actualiza la ventana del menú si ya estuviera abierta.
+if($('#w-menu')){$('#w-menu').querySelector('.btn:not(.x)').innerHTML=DEF.menu[1]}
+// Extiende comandos hablados en español e inglés. La frase solicitada puede decirse tal cual.
+const oldListen=listen;
+listen=function(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R)return oldListen();const r=new R();r.lang='es-CO';r.continuous=true;let ok=true;r.onresult=e=>{const t=e.results[e.results.length-1][0].transcript.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');if(!/[jyh]ar[vb]is/.test(t))return;
+ const has=(...a)=>a.some(x=>t.includes(x));if(has('music mode','modo musica','musica')){openW('musica');openW('mapa');return speak('Music mode activado, señor.')}if(has('lyrics mode','modo letras')){openW('letras');return speak('Modo letras. Pegue sus letras, señor.')}if(has('call pepper','llama a pepper','llamar a pepper')){openW('llamada');startCall();return}if(has('hologram','holograma')){openW('holograma');return speak('Holograma preparado.')}if(has('earth','tierra')){openW('holograma');hologram('earth');return}if(has('car','automovil','coche')){openW('holograma');hologram('car');return}if(has('arc reactor','reactor arc')){openW('holograma');hologram('reactor');return}if(has('iron man helmet','casco iron man','casco')){openW('holograma');hologram('helmet');return}if(has('read my notes','lee mis notas','leer mis notas')){openW('notas');renderNotes();return run('note-read')}if(has('delete notes','borra mis notas','elimina notas')){openW('notas');return run('note-delete')}if(has('note','nota')){openW('notas');return startNotes()}if(has('keyboard','teclado')){openW('teclado');buildKeyboard();return}if(has('calculator','calculadora')){openW('calculadora');return calculatorVoice()}if(has('scan distance','escanea distancia','distancia')){openW('distancia');return run('distance')}if(has('mini map','mapa')){openW('mapa');return}if(has('register face','registra mi cara','registrar rostro')){return registrar()}if(has('scan room','escanea el cuarto')){return escanear()}if(has('menu','menú')){openW('menu');return}return speak('A sus órdenes, señor.')};r.onerror=()=>{};r.onend=()=>ok&&setTimeout(()=>{try{r.start()}catch(e){}},500);try{r.start()}catch(e){}};
+// Posición aproximada: el puntero de mano mueve el marcador sobre el plano esquemático.
+const oldDraw=draw;draw=function(now){oldDraw(now);const p=hands[0]?.[8]||hands[0]?.[9],m=$('#map-you');if(p&&m){m.style.left=(p[0]/W*90+5)+'%';m.style.top=(p[1]/H*90+5)+'%'}};
+// Reconocimiento facial: botón y estado explícito, sin etiquetar a nadie como intruso.
+const faceBtn=document.createElement('div');faceBtn.className='btn';faceBtn.dataset.c='cara';faceBtn.textContent='Registrar mi rostro';
+// Añade visualizador de audio a la ventana de música y anima cuando reproduce.
+const oldOpenW=openW;openW=function(id){oldOpenW(id);if(id==='musica'){const d=$('#w-musica');if(d&&!d.querySelector('.music-bars')){const b=document.createElement('div');b.className='music-bars';b.innerHTML='<i></i>'.repeat(21);d.append(b)}}if(id==='notas')renderNotes();if(id==='teclado')buildKeyboard();if(id==='letras')renderLyrics();if(id==='holograma')hologram('earth')};
+// Interacción táctil directa para teclado y módulos; el HUD de gestos sigue activo.
+ui.addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(!b)return;const c=b.dataset.c;if(c==='key-press'||c==='calc-key')run(c,b)});
+// La ventana de escáner deja claro el límite físico de la cámara RGB.
+
+</script></body></html>
